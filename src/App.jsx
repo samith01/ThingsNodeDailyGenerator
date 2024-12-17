@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import SignIn from "./SignIn";
-import { Plus, Upload, Trash2, Loader2, CodeSquare } from "lucide-react";
+import { Plus, Upload, Trash2, Loader2, Download } from "lucide-react";
 
 function App() {
   const [signedIn, setSignedIn] = useState(false);
@@ -10,7 +10,7 @@ function App() {
   const [calculateTotal, setCalculateTotal] = useState(false); // Add this state
   const [deviceCount, setDeviceCount] = useState(0);
   const [isFetching, setIsFetching] = useState(false);
-  const [time, setTime] = useState();
+  const [time, setTime] = useState("");
 
   const dataKey = useRef("active_power");
   const baseURL = "https://cloud.thingsnode.cc";
@@ -122,7 +122,13 @@ function App() {
     let current = new Date(start);
 
     while (current <= end) {
-      const startOfDay = new Date(current).setHours(time.slice(0, 2), time.slice(3, 5), 0, 0, 0); // Set to 6:00 AM
+      const startOfDay = new Date(current).setHours(
+        time.slice(0, 2),
+        time.slice(3, 5),
+        0,
+        0,
+        0
+      ); // Set to 6:00 AM
       const endOfDay = new Date(current).setHours(23, 59, 59, 999);
 
       ranges.push({ start: startOfDay, end: endOfDay });
@@ -131,6 +137,34 @@ function App() {
 
     return ranges;
   }
+
+  const handleExportData = () => {
+    if (telemetryData.length === 0) {
+      alert("No data to export.");
+      return;
+    }
+
+    const csvContent =
+      "Device Name,Device ID,Timestamp,Value\n" +
+      telemetryData
+        .map(
+          (entry) =>
+            `${entry.deviceName},${entry.entityId},${new Date(
+              entry.timestamp * 1000
+            ).toLocaleString()},${entry.value}`
+        )
+        .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", "telemetry_data.csv");
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   async function fetchTelemetry(deviceId, range) {
     const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${dataKey.current}&startTs=${range.start}&endTs=${range.end}`;
@@ -221,7 +255,13 @@ function App() {
       if (calculateTotal) {
         for (const [dateKey, totalValue] of Object.entries(totals)) {
           const totalTimestamp = Math.floor(
-            new Date(dateKey).setHours(time.slice(0, 2), time.slice(3, 5), 0, 0, 0) / 1000
+            new Date(dateKey).setHours(
+              time.slice(0, 2),
+              time.slice(3, 5),
+              0,
+              0,
+              0
+            ) / 1000
           );
           results.push({
             deviceName: "Total",
@@ -469,6 +509,14 @@ function App() {
             ) : (
               "Fetch Data"
             )}
+          </button>
+          <button
+            onClick={handleExportData}
+            className={`bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded mt-4 ${
+              telemetryData.length == 0 ? "opacity-50 cursor-not-allowed" : ""
+            }`} // Add disabled styles
+          >
+            <Download className="mr-2 inline-block align-middle" /> Export Data
           </button>
 
           {/* Telemetry Data Table */}
