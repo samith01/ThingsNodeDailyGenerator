@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import SignIn from "./SignIn";
-import { Plus, Upload, Trash2 } from "lucide-react";
+import { Plus, Upload, Trash2, Loader2, CodeSquare } from "lucide-react";
 
 function App() {
   const [signedIn, setSignedIn] = useState(false);
@@ -10,7 +10,7 @@ function App() {
   const [calculateTotal, setCalculateTotal] = useState(false); // Add this state
   const [deviceCount, setDeviceCount] = useState(0);
   const [isFetching, setIsFetching] = useState(false);
-
+  const [time, setTime] = useState();
 
   const dataKey = useRef("active_power");
   const baseURL = "https://cloud.thingsnode.cc";
@@ -122,7 +122,7 @@ function App() {
     let current = new Date(start);
 
     while (current <= end) {
-      const startOfDay = new Date(current).setHours(6, 0, 0, 0); // Set to 6:00 AM
+      const startOfDay = new Date(current).setHours(time.slice(0, 2), time.slice(3, 5), 0, 0, 0); // Set to 6:00 AM
       const endOfDay = new Date(current).setHours(23, 59, 59, 999);
 
       ranges.push({ start: startOfDay, end: endOfDay });
@@ -162,77 +162,86 @@ function App() {
   }
 
   async function mainFetch() {
-    setIsFetching(true)
-    // try{
+    setIsFetching(true);
+    try {
+      // console.log time)
 
-    const startDate = new Date(dates.start).getTime();
-    const endDate = new Date(dates.end).getTime();
+      // // Combine date and time for start and end
 
-    if (!startDate || !endDate || startDate > endDate) {
-      alert("Please fill in all fields and select a valid date range.");
-      return;
-    }
+      // if (!startDateTime || !endDateTime || startDateTime > endDateTime) {
+      //   alert("Please fill in all fields and select a valid date range.");
+      //   return;
+      // }
 
-    const results = [];
-    const dateRanges = createDateRanges(new Date(startDate), new Date(endDate));
-    const totals = {}; // Make sure this is defined inside the function
+      const results = [];
+      const dateRanges = createDateRanges(
+        new Date(dates.start),
+        new Date(dates.end)
+      );
+      const totals = {};
 
-    for (const device of deviceDetails) {
-      console.log(`Processing data for device: ${device.name}`);
+      for (const device of deviceDetails) {
+        console.log(`Processing data for device: ${device.name}`);
 
-      let previousEndValue = 0;
+        let previousEndValue = 0;
 
-      // Process each date range
-      for (const range of dateRanges) {
-        const data = await fetchTelemetry(device.id, range);
+        // Process each date range
+        for (const range of dateRanges) {
+          const data = await fetchTelemetry(device.id, range);
 
-        const endValue =
-          data.length > 0
-            ? parseFloat(data[data.length - 1].value)
-            : previousEndValue;
-        const startValue = previousEndValue;
+          const endValue =
+            data.length > 0
+              ? parseFloat(data[data.length - 1].value)
+              : previousEndValue;
+          const startValue = previousEndValue;
 
-        const dailyYield = Math.max(0, endValue - startValue);
-        previousEndValue = endValue;
+          const dailyYield = Math.max(0, endValue - startValue);
+          previousEndValue = endValue;
 
-        console.log(
-          `Daily Yield for ${device.name} on ${new Date(
-            range.start
-          ).toLocaleDateString()}: ${dailyYield}`
-        );
+          console.log(
+            `Daily Yield for ${device.name} on ${new Date(
+              range.start
+            ).toLocaleDateString()}: ${dailyYield}`
+          );
 
-        results.push({
-          deviceName: device.name,
-          entityType,
-          entityId: device.id,
-          dataKey: dataKey.current,
-          timestamp: Math.floor(range.start / 1000),
-          value: dailyYield,
-        });
-        if (calculateTotal) {
-          const dateKey = new Date(range.start).toISOString().split("T")[0];
-          totals[dateKey] = (totals[dateKey] || 0) + dailyYield;
+          results.push({
+            deviceName: device.name,
+            entityType,
+            entityId: device.id,
+            dataKey: dataKey.current,
+            timestamp: Math.floor(range.start / 1000),
+            value: dailyYield,
+          });
+          if (calculateTotal) {
+            const dateKey = new Date(range.start).toISOString().split("T")[0];
+            totals[dateKey] = (totals[dateKey] || 0) + dailyYield;
+          }
         }
       }
-    }
-    if (calculateTotal) {
-      for (const [dateKey, totalValue] of Object.entries(totals)) {
-        const totalTimestamp = Math.floor(
-          new Date(dateKey).setHours(6, 0, 0, 0) / 1000
-        );
-        results.push({
-          deviceName: "Total", // Add Total Entity Name
-          entityType,
-          entityId: "total", // Unique identifier for totals
-          dataKey: dataKey.current,
-          timestamp: totalTimestamp,
-          value: totalValue,
-        });
+      if (calculateTotal) {
+        for (const [dateKey, totalValue] of Object.entries(totals)) {
+          const totalTimestamp = Math.floor(
+            new Date(dateKey).setHours(time.slice(0, 2), time.slice(3, 5), 0, 0, 0) / 1000
+          );
+          results.push({
+            deviceName: "Total",
+            entityType,
+            entityId: "total",
+            dataKey: dataKey.current,
+            timestamp: totalTimestamp,
+            value: totalValue,
+          });
+        }
       }
-    }
 
-    console.log("Processed Results:", results);
-    setTelemetryData(results); // Update telemetry data state
+      console.log("Processed Results:", results);
+      setTelemetryData(results);
+    } catch (error) {
+      console.error("Error fetching data:", error);
+      alert("Failed to fetch data. Please try again.");
+    } finally {
+      setIsFetching(false);
+    }
   }
 
   const removeDevice = (index) => {
@@ -277,7 +286,7 @@ function App() {
                   onClick={generateDeviceInputs}
                   className="bg-indigo-600 text-white px-2 py-2 rounded-md hover:bg-indigo-700 transition flex items-center"
                 >
-                  <Plus/>
+                  <Plus />
                 </button>
               </div>
             </div>
@@ -356,7 +365,6 @@ function App() {
             </div>
           </div>
 
-          {/* Additional Controls */}
           <div className="grid md:grid-cols-2 gap-6">
             <div>
               <label
@@ -436,9 +444,7 @@ function App() {
                 <input
                   type="time"
                   id="endTime"
-                  // onChange={(e) =>
-                  //   setDates((prev) => ({ ...prev, endTime: e.target.value }))
-                  // }
+                  onChange={(e) => setTime(e.target.value)}
                   className="w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
@@ -448,9 +454,21 @@ function App() {
           {/* Fetch Data Button */}
           <button
             onClick={mainFetch}
-            className="w-full bg-blue-600 text-white py-3 px-4 rounded-md hover:bg-blue-700 transition-colors"
+            disabled={isFetching}
+            className={`w-full py-3 px-4 rounded-md transition-colors flex items-center justify-center ${
+              isFetching
+                ? "bg-blue-400 cursor-not-allowed"
+                : "bg-blue-600 hover:bg-blue-700"
+            } text-white`}
           >
-            Fetch Data
+            {isFetching ? (
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                Fetching Data...
+              </>
+            ) : (
+              "Fetch Data"
+            )}
           </button>
 
           {/* Telemetry Data Table */}
