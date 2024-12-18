@@ -10,6 +10,7 @@ function App() {
   const [calculateTotal, setCalculateTotal] = useState(false); // Add this state
   const [deviceCount, setDeviceCount] = useState(0);
   const [isFetching, setIsFetching] = useState(false);
+  const [isWriting, setIsWriting] = useState(false);
   const [time, setTime] = useState("");
 
   const dataKey = useRef("active_power");
@@ -28,6 +29,47 @@ function App() {
       id: "",
     }));
     setDeviceDetails(newDevices);
+  };
+
+  const handleImportData = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const contents = e.target.result;
+        try {
+          const importedData = csvToJson(contents);
+          setTelemetryData(importedData);
+        } catch (error) {
+          console.error("Error parsing CSV:", error);
+          alert("Invalid CSV format. Please ensure it's correctly formatted.");
+        }
+      };
+      reader.readAsText(file);
+    }
+  };
+
+  const csvToJson = (csv) => {
+    const lines = csv.split("\n").filter((line) => line.trim() !== ""); // Ignore empty lines
+    const headers = lines[0].split(","); // Split headers by comma
+
+    return lines.slice(1).map((line) => {
+      const values = line.split(","); // Split values by comma
+      const entry = {};
+
+      headers.forEach((header, index) => {
+        const value = values[index]?.trim(); // Trim each value
+        if (header.toLowerCase().includes("timestamp")) {
+          entry[header.trim()] = parseInt(value, 10);
+        } else if (header.toLowerCase().includes("value")) {
+          entry[header.trim()] = parseFloat(value);
+        } else {
+          entry[header.trim()] = value;
+        }
+      });
+
+      return entry;
+    });
   };
 
   const handleSignIn = async () => {
@@ -284,6 +326,59 @@ function App() {
     }
   }
 
+  const handleWrite = async () => {
+    setIsWriting(true)
+    if (telemetryData.length === 0) {
+      alert("No data to write.");
+      return;
+    }
+
+    console.log("HandleWrite");
+    console.log(telemetryData);
+
+    const headers = {
+      "Content-Type": "application/json",
+      "X-Authorization": `Bearer ${token.current}`,
+    };
+
+    try {
+      for (const entry of telemetryData) {
+        const url = `${baseURL}/api/plugins/telemetry/${
+          entry.entityType || entityType
+        }/${entry.entityId}/timeseries/ANY`;
+
+        const dataToWrite = [
+          {
+            ts: entry.timestamp * 1000,
+            values: {
+              [`${dataKey.current}`]: entry.value,
+            },
+          },
+        ];
+
+        const response = await fetch(url, {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify(dataToWrite),
+        });
+
+        if (!response.ok) {
+          throw new Error(
+            `HTTP error! status: ${response.status}, URL: ${url}`
+          ); // Include URL for debugging
+        }
+        console.log(
+          `Successfully posted data for ${entry.deviceName || entry.entityId}`
+        ); // Use deviceName if available
+      }
+      alert("Data written successfully!");
+      setIsWriting(false)
+    } catch (error) {
+      console.error("Error occurred:", error);
+      alert(`Error occurred while posting data: ${error.message}`); // More informative error message
+    }
+  };
+
   const removeDevice = (index) => {
     const updatedDevices = deviceDetails.filter((_, i) => i !== index);
     setDeviceDetails(updatedDevices);
@@ -343,7 +438,10 @@ function App() {
                 <input
                   type="file"
                   accept=".csv"
-                  onChange={handleAddDevicesImport}
+                  onChange={(e) => {
+                    handleAddDevicesImport(e);
+                    e.target.value = null;
+                  }}
                   className="hidden"
                   id="file-upload"
                 />
@@ -510,14 +608,54 @@ function App() {
               "Fetch Data"
             )}
           </button>
-          <button
-            onClick={handleExportData}
-            className={`bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded mt-4 ${
-              telemetryData.length == 0 ? "opacity-50 cursor-not-allowed" : ""
-            }`} // Add disabled styles
-          >
-            <Download className="mr-2 inline-block align-middle" /> Export Data
-          </button>
+          <div className="flex justify-end mt-4 space-x-4">
+            <input
+              type="file"
+              accept=".csv,.txt" // Accept both .csv and .txt
+              onChange={(e) => {
+                handleImportData(e);
+                e.target.value = null;
+              }}
+              className="hidden"
+              id="import-data"
+            />
+            <label
+              htmlFor="import-data"
+              className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded cursor-pointer flex items-center"
+            >
+              <Upload className="mr-2 inline-block align-middle" /> Import Data
+            </label>
+            <button
+              onClick={handleExportData}
+              disabled={telemetryData.length === 0}
+              className={`bg-green-600 hover:bg-green-700 text-white font-bold py-2 px-4 rounded ${
+                telemetryData.length === 0
+                  ? "opacity-50 cursor-not-allowed"
+                  : ""
+              }`}
+            >
+              <Download className="mr-2 inline-block align-middle" /> Export
+              Data
+            </button>
+
+            <label
+              className={`bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded ${
+                telemetryData.length === 0 || isWriting
+                  ? "opacity-50 cursor-not-allowed"
+                  : ""
+              }`}
+              disabled={telemetryData.length === 0 || isWriting}
+              onClick={handleWrite}
+            >
+              {isWriting ? (
+              <>
+                <Loader2 className="h-5 justify-center mt-0.5 animate-spin" />
+              </>
+            ) : (
+              "Write"
+            )}
+            </label>
+          </div>
 
           {/* Telemetry Data Table */}
           {telemetryData.length > 0 && (
