@@ -11,6 +11,7 @@ function App() {
   const [deviceCount, setDeviceCount] = useState(0);
   const [isFetching, setIsFetching] = useState(false);
   const [isWriting, setIsWriting] = useState(false);
+  const [isSignIning, setIsSignIning] = useState(false);
   const [time, setTime] = useState("");
 
   const dataKey = useRef("active_power");
@@ -73,7 +74,9 @@ function App() {
   };
 
   const handleSignIn = async () => {
+    setIsSignIning(true);
     try {
+
       const response = await fetch(
         "https://demo.thingsnode.cc/api/auth/login",
         {
@@ -95,6 +98,7 @@ function App() {
       alert(error.message);
     }
     setSignedIn(true);
+    setIsSignIning(false);
   };
 
   const handleDeviceChange = (index, field, value) => {
@@ -379,7 +383,8 @@ function App() {
   return (
     <div className="container mx-auto px-4 py-6 max-w-4xl">
       {!signedIn ? (
-        <SignIn credentials={credentials} onSignIn={handleSignIn} />
+        <SignIn credentials={credentials} onSignIn={handleSignIn}  isSignIning={isSignIning}
+        />
       ) : (
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="mb-6">
