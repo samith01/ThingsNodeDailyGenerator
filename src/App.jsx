@@ -209,6 +209,7 @@ function App() {
   };
 
   async function fetchTelemetry(deviceId, range) {
+    console.log("Fetching for type ", entityType)
     const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${dataKey.current}&startTs=${range.start}&endTs=${range.end}`;
     console.log(`Fetching data for ${deviceId} from URL: ${url}`);
 
@@ -239,15 +240,8 @@ function App() {
 
   async function mainFetch() {
     setIsFetching(true);
+    setTelemetryData([])
     try {
-      // console.log time)
-
-      // // Combine date and time for start and end
-
-      // if (!startDateTime || !endDateTime || startDateTime > endDateTime) {
-      //   alert("Please fill in all fields and select a valid date range.");
-      //   return;
-      // }
 
       const results = [];
       const dateRanges = createDateRanges(
@@ -264,7 +258,10 @@ function App() {
         // Process each date range
         for (const range of dateRanges) {
           const data = await fetchTelemetry(device.id, range);
-
+          if (data.length == 0){
+            alert("Error fetching data, check entity type and entity id")
+            return 
+          }
           const endValue =
             data.length > 0
               ? parseFloat(data[data.length - 1].value)
@@ -327,7 +324,7 @@ function App() {
   }
 
   const handleWrite = async () => {
-    setIsWriting(true)
+    setIsWriting(true);
     if (telemetryData.length === 0) {
       alert("No data to write.");
       return;
@@ -372,7 +369,7 @@ function App() {
         ); // Use deviceName if available
       }
       alert("Data written successfully!");
-      setIsWriting(false)
+      setIsWriting(false);
     } catch (error) {
       console.error("Error occurred:", error);
       alert(`Error occurred while posting data: ${error.message}`); // More informative error message
@@ -395,7 +392,24 @@ function App() {
         </div>
       ) : (
         <div className="max-w-6xl mx-auto space-y-6">
-          {/* Device Count and Manual Input Section */}
+          <div className="mb-6">
+            <label
+              htmlFor="entityType"
+              className="block text-sm font-medium text-gray-700 mb-2"
+            >
+              Entity Type
+            </label>
+            <select
+              id="entityType"
+              value={entityType}
+              onChange={(e) => setEntityType(e.target.value)} // Handle entity type change
+              className="w-full p-3 border border-gray-300 rounded-lg shadow-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition duration-200 ease-in-out"
+            >
+              <option value="DEVICE">Device</option>
+              <option value="ASSET">Asset</option>
+            </select>
+          </div>
+
           <div className="bg-white shadow-md rounded-xl p-6">
             <div className="flex space-x-4 mb-4">
               <div className="flex-grow">
@@ -648,12 +662,12 @@ function App() {
               onClick={handleWrite}
             >
               {isWriting ? (
-              <>
-                <Loader2 className="h-5 justify-center mt-0.5 animate-spin" />
-              </>
-            ) : (
-              "Write"
-            )}
+                <>
+                  <Loader2 className="h-5 justify-center mt-0.5 animate-spin" />
+                </>
+              ) : (
+                "Write"
+              )}
             </label>
           </div>
 
