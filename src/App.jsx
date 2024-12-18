@@ -18,8 +18,8 @@ function App() {
   const [entityType, setEntityType] = useState("DEVICE");
 
   const credentials = useRef({
-    username: "samithfernando539@gmail.com",
-    password: "samfer@123",
+    username: "",
+    password: "",
   });
   const token = useRef("");
 
@@ -96,10 +96,6 @@ function App() {
     }
     setSignedIn(true);
   };
-
-  useEffect(() => {
-    handleSignIn();
-  }, []);
 
   const handleDeviceChange = (index, field, value) => {
     const updatedDevices = [...deviceDetails];
@@ -209,7 +205,7 @@ function App() {
   };
 
   async function fetchTelemetry(deviceId, range) {
-    console.log("Fetching for type ", entityType)
+    console.log("Fetching for type ", entityType);
     const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${dataKey.current}&startTs=${range.start}&endTs=${range.end}`;
     console.log(`Fetching data for ${deviceId} from URL: ${url}`);
 
@@ -240,9 +236,8 @@ function App() {
 
   async function mainFetch() {
     setIsFetching(true);
-    setTelemetryData([])
+    setTelemetryData([]);
     try {
-
       const results = [];
       const dateRanges = createDateRanges(
         new Date(dates.start),
@@ -258,9 +253,9 @@ function App() {
         // Process each date range
         for (const range of dateRanges) {
           const data = await fetchTelemetry(device.id, range);
-          if (data.length == 0){
-            alert("Error fetching data, check entity type and entity id")
-            return 
+          if (data.length == 0) {
+            alert("Error fetching data, check entity type and entity id");
+            return;
           }
           const endValue =
             data.length > 0
@@ -384,12 +379,7 @@ function App() {
   return (
     <div className="container mx-auto px-4 py-6 max-w-4xl">
       {!signedIn ? (
-        <div className="max-w-md mx-auto bg-white shadow-xl rounded-xl p-8">
-          <h2 className="text-2xl font-bold text-center mb-6 text-gray-800">
-            Login
-          </h2>
-          <SignIn credentials={credentials} onSignIn={handleSignIn} />
-        </div>
+        <SignIn credentials={credentials} onSignIn={handleSignIn} />
       ) : (
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="mb-6">
