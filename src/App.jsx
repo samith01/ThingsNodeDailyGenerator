@@ -22,6 +22,8 @@ function App() {
   const [selectedEntries, setSelectedEntries] = useState([]);
   const [selectAll, setSelectAll] = useState(false);
 
+  const [valueType, setValueType] = useState("exact");
+
   const dataKey = useRef("active_power");
   const baseURL = "https://cloud.thingsnode.cc";
   const [entityType, setEntityType] = useState("DEVICE");
@@ -149,13 +151,7 @@ function App() {
     let current = new Date(start);
 
     while (current <= end) {
-      const startOfDay = new Date(current).setHours(
-        time.slice(0, 2),
-        time.slice(3, 5),
-        0,
-        0,
-        0
-      ); // Set to 6:00 AM
+      const startOfDay = new Date(current).setHours(0, 0, 0, 0, 0);
       const endOfDay = new Date(current).setHours(23, 59, 59, 999);
 
       ranges.push({ start: startOfDay, end: endOfDay });
@@ -179,8 +175,7 @@ function App() {
             `${entry.deviceName},${entry.entityType},${entry.entityId},${entry.dataKey},${entry.timestamp},${entry.value}`
         )
         .join("\n");
-    console.log(csvContent)
-    
+
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
@@ -194,13 +189,16 @@ function App() {
 
   async function fetchTelemetry(deviceId, range) {
     const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${dataKey.current}&startTs=${range.start}&endTs=${range.end}`;
-    console.log(`Fetching data for ${deviceId} from URL: ${url}`);
+    console.log(
+      "Fetching start range:",
+      new Date(range.start).toLocaleString()
+    );
+    console.log("Fetching end range:", new Date(range.end).toLocaleString());
 
     const response = await fetch(url, {
       headers: { "X-Authorization": `Bearer ${token.current}` },
     });
 
-    console.log(response.status);
     if (!response.ok) {
       console.error(
         `Failed to fetch data for ${deviceId}:`,
@@ -210,19 +208,8 @@ function App() {
     }
 
     const data = await response.json();
-    if (data.length == 0) {
-      return 1;
-    }
-    console.log(
-      `Raw API response for ${deviceId} (${new Date(
-        range.start
-      ).toLocaleDateString()}):`,
-      data
-    );
 
-    return data[dataKey.current]
-      ? data[dataKey.current].sort((a, b) => a.ts - b.ts)
-      : [];
+    return data[dataKey.current] ? data[dataKey.current].sort((a, b) => a.ts - b.ts) : [] ;
   }
 
   async function mainFetch() {
@@ -238,61 +225,85 @@ function App() {
 
       for (const device of deviceDetails) {
         console.log(`Processing data for device: ${device.name}`);
-
-        const previousDayRange = {
-          start: new Date(new Date(dates.start).getTime() - 86400000).setHours(
-            0,
+        let previousEndValue;
+        let dailyYield;
+        if (valueType === "delta") {
+          const previousDayRange = {
+            start: new Date(
+              new Date(dates.start).getTime() - 86400000
+            ).setHours(0, 0, 0, 0),
+            end: new Date(new Date(dates.start).getTime() - 86400000).setHours(
+              23,
+              59,
+              59,
+              999
+            ),
+          };
+          const dayData = await fetchTelemetry(device.id, previousDayRange);
+          previousEndValue =
+            dayData.length > 0
+              ? parseFloat(dayData[dayData.length - 1].value)
+              : 0;
+        }
+        // Process each date range
+        for (const range of dateRanges) {
+          // set time to start range date
+          const timeToday = new Date(range.start).setHours(
+            time.slice(0, 2),
+            time.slice(3, 5),
             0,
             0,
             0
-          ),
-          end: new Date(new Date(dates.start).getTime() - 86400000).setHours(
-            23,
-            59,
-            59,
-            999
-          ),
-        };
-
-        const previousDayData = await fetchTelemetry(
-          device.id,
-          previousDayRange
-        );
-        let previousEndValue =
-          previousDayData.length > 0
-            ? parseFloat(previousDayData[previousDayData.length - 1].value)
-            : 0;
-
-        // Process each date range
-        for (const range of dateRanges) {
-          const data = await fetchTelemetry(device.id, range);
-          const endValue =
-            data.length > 0
-              ? parseFloat(data[data.length - 1].value)
-              : previousEndValue;
-          const startValue = previousEndValue;
-
-          const dailyYield = Math.max(0, endValue - startValue);
-          previousEndValue = endValue;
-
-          console.log(
-            `Daily Yield for ${device.name} on ${new Date(
-              range.start
-            ).toLocaleDateString()}: ${dailyYield}`
           );
+          console.log("Time ", timeToday);
 
+          let data;
+          if (valueType == "exact") {
+            data = await fetchTelemetry(device.id, {
+              //start = 1hr behind the end time
+              start: new Date(timeToday).getTime() - 3600000,
+              end: timeToday,
+            });
+          } else {
+            data = await fetchTelemetry(device.id, range);
+          }
+          if (valueType == "delta") {
+            const endValue =
+              data.length > 0
+                ? parseFloat(data[data.length - 1].value)
+                : previousEndValue;
+            const startValue = previousEndValue;
+
+            dailyYield = Math.max(0, endValue - startValue);
+            previousEndValue = endValue;
+
+            console.log(
+              `Daily Yield for ${device.name} on ${new Date(
+                range.start
+              ).toLocaleDateString()}: ${dailyYield}`
+            );
+          }
           results.push({
             deviceName: device.name,
             entityType,
             entityId: device.id,
             dataKey: dataKey.current,
-            timestamp: Math.floor(range.start / 1000),
-            value: dailyYield,
+            timestamp:
+              valueType === "delta" ? range.start : data[data.length - 1].ts,
+            value:
+              valueType === "delta"
+                ? dailyYield
+                : data.length > 0
+                ? parseFloat(data[data.length - 1].value)
+                : null,
           });
+
+
           if (calculateTotal) {
             const dateKey = new Date(range.start).toISOString().split("T")[0];
             totals[dateKey] = (totals[dateKey] || 0) + dailyYield;
           }
+          console.log("");
         }
       }
       if (calculateTotal) {
@@ -540,20 +551,44 @@ function App() {
             </div>
           </div>
           <div>
-            <label
-              htmlFor="dataKey"
-              className="block text-sm font-medium text-gray-700 mb-2"
-            >
-              Data Key
-            </label>
-            <input
-              type="text"
-              id="dataKey"
-              onChange={(e) => {
-                dataKey.current = e.target.value;
-              }}
-              className="w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
-            />
+            <div className="flex space-x-6">
+              {/* Data Key Section */}
+              <div className="flex flex-col flex-1">
+                <label
+                  htmlFor="dataKey"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Data Key
+                </label>
+                <input
+                  type="text"
+                  id="dataKey"
+                  onChange={(e) => {
+                    dataKey.current = e.target.value;
+                  }}
+                  className="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
+
+              {/* Value Type Section */}
+              <div className="flex flex-col w-60">
+                <label
+                  htmlFor="valueTypeDropdown"
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                  Value Type
+                </label>
+                <select
+                  id="valueTypeDropdown"
+                  value={valueType}
+                  onChange={(e) => setValueType(e.target.value)}
+                  className="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                >
+                  <option value="exact">Exact Value</option>
+                  <option value="delta">Delta Value</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           {/* Date Range Selector */}
@@ -871,7 +906,7 @@ function App() {
                           {entry.dataKey}
                         </td>
                         <td className="px-6 py-4 text-sm text-gray-900">
-                          {new Date(entry.timestamp * 1000).toLocaleString()}
+                          {new Date(entry.timestamp).toLocaleString()}
                         </td>
                         <td className="px-6 py-4 text-sm text-gray-900">
                           {entry.value}
