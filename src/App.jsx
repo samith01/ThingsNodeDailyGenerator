@@ -124,7 +124,6 @@ function App() {
     setDeviceDetails(updatedDevices);
   };
 
-
   const handleAddDevicesImport = (e) => {
     const file = e.target.files[0];
     setDeviceDetails([]);
@@ -144,7 +143,6 @@ function App() {
       reader.readAsText(file);
     }
   };
-
 
   function createDateRanges(start, end) {
     const ranges = [];
@@ -172,18 +170,17 @@ function App() {
       alert("No data to export.");
       return;
     }
-
+    console.log(telemetryData);
     const csvContent =
-      "Device Name,Device ID,Timestamp,Value\n" +
+      "deviceName,entityType,entityId,dataKey,timestamp,value\n" +
       telemetryData
         .map(
           (entry) =>
-            `${entry.deviceName},${entry.entityId},${new Date(
-              entry.timestamp * 1000
-            ).toLocaleString()},${entry.value}`
+            `${entry.deviceName},${entry.entityType},${entry.entityId},${entry.dataKey},${entry.timestamp},${entry.value}`
         )
         .join("\n");
-
+    console.log(csvContent)
+    
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const link = document.createElement("a");
     const url = URL.createObjectURL(blob);
@@ -243,8 +240,18 @@ function App() {
         console.log(`Processing data for device: ${device.name}`);
 
         const previousDayRange = {
-          start: new Date(new Date(dates.start).getTime() - 86400000).setHours(0, 0, 0, 0),
-          end: new Date(new Date(dates.start).getTime() - 86400000).setHours(23, 59, 59, 999),
+          start: new Date(new Date(dates.start).getTime() - 86400000).setHours(
+            0,
+            0,
+            0,
+            0
+          ),
+          end: new Date(new Date(dates.start).getTime() - 86400000).setHours(
+            23,
+            59,
+            59,
+            999
+          ),
         };
 
         const previousDayData = await fetchTelemetry(
@@ -719,9 +726,12 @@ function App() {
           {/* Fetch Data Button */}
           <button
             onClick={mainFetch}
-            disabled={isFetching || deviceDetails.length == 0 || (!calculateTotal )}
+            disabled={isFetching || deviceDetails.length == 0}
             className={`w-full py-3 px-4 rounded-md transition-colors flex items-center justify-center ${
-              isFetching || deviceDetails.length == 0 || (calculateTotal && (totalDetails.entityId == "" || totalDetails.dataKey == "" ))
+              isFetching ||
+              deviceDetails.length == 0 ||
+              (calculateTotal &&
+                (totalDetails.entityId == "" || totalDetails.dataKey == ""))
                 ? "bg-blue-400 cursor-not-allowed"
                 : "bg-blue-600 hover:bg-blue-700"
             } text-white`}
