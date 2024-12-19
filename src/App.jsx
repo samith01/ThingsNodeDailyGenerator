@@ -103,6 +103,7 @@ function App() {
       token.current = data.token; // Store token
       localStorage.setItem("token", token.current);
       setSignedIn(true);
+      setIsSignIning(false);
     } catch (error) {
       alert(error.message);
       setIsSignIning(false);
