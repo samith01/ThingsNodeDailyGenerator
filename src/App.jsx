@@ -8,11 +8,19 @@ function App() {
   const [telemetryData, setTelemetryData] = useState([]);
   const [dates, setDates] = useState({ start: "", end: "" });
   const [calculateTotal, setCalculateTotal] = useState(false); // Add this state
-  const [deviceCount, setDeviceCount] = useState(0);
+  const [totalDetails, setTotalDetails] = useState({
+    entityName: "Total",
+    entityType: "DEVICE",
+    entityId: "",
+    dataKey: "",
+  });
+  const [deviceCount, setDeviceCount] = useState("");
   const [isFetching, setIsFetching] = useState(false);
   const [isWriting, setIsWriting] = useState(false);
   const [isSignIning, setIsSignIning] = useState(false);
   const [time, setTime] = useState("");
+  const [selectedEntries, setSelectedEntries] = useState([]);
+  const [selectAll, setSelectAll] = useState(false);
 
   const dataKey = useRef("active_power");
   const baseURL = "https://cloud.thingsnode.cc";
@@ -76,7 +84,6 @@ function App() {
   const handleSignIn = async () => {
     setIsSignIning(true);
     try {
-
       const response = await fetch(
         "https://demo.thingsnode.cc/api/auth/login",
         {
@@ -94,12 +101,21 @@ function App() {
 
       const data = await response.json();
       token.current = data.token; // Store token
+      localStorage.setItem("token", token.current);
+      setSignedIn(true);
     } catch (error) {
       alert(error.message);
+      setIsSignIning(false);
     }
-    setSignedIn(true);
-    setIsSignIning(false);
   };
+
+  useEffect(() => {
+    const storedToken = localStorage.getItem("token");
+    if (storedToken) {
+      token.current = storedToken;
+      setSignedIn(true);
+    }
+  }, []);
 
   const handleDeviceChange = (index, field, value) => {
     const updatedDevices = [...deviceDetails];
@@ -107,13 +123,6 @@ function App() {
     setDeviceDetails(updatedDevices);
   };
 
-  const handleAddDevicesManual = (e) => {
-    let devices = [];
-    for (let i = 0; i < e.target.value; i++) {
-      devices.push({ name: "", id: "" });
-    }
-    setDeviceDetails(devices);
-  };
 
   const handleAddDevicesImport = (e) => {
     const file = e.target.files[0];
@@ -135,29 +144,6 @@ function App() {
     }
   };
 
-  const handleFetchData = async () => {
-    const startDate = document.getElementById("startDate").value;
-    const endDate = document.getElementById("endDate").value;
-
-    if (!startDate || !endDate) {
-      alert("Please select both start and end dates.");
-      return;
-    }
-
-    const devices = deviceDetails.map((device) => device.id); // Get device IDs
-
-    try {
-      const data = await fetchTelemetry(
-        devices,
-        entityType,
-        startDate,
-        endDate
-      );
-      setTelemetryData(data); // Store fetched data
-    } catch (error) {
-      console.error("Error fetching data:", error);
-    }
-  };
 
   function createDateRanges(start, end) {
     const ranges = [];
@@ -209,7 +195,6 @@ function App() {
   };
 
   async function fetchTelemetry(deviceId, range) {
-    console.log("Fetching for type ", entityType);
     const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${dataKey.current}&startTs=${range.start}&endTs=${range.end}`;
     console.log(`Fetching data for ${deviceId} from URL: ${url}`);
 
@@ -217,15 +202,19 @@ function App() {
       headers: { "X-Authorization": `Bearer ${token.current}` },
     });
 
+    console.log(response.status);
     if (!response.ok) {
       console.error(
         `Failed to fetch data for ${deviceId}:`,
         response.statusText
       );
-      return [];
+      return 0;
     }
 
     const data = await response.json();
+    if (data.length == 0) {
+      return 1;
+    }
     console.log(
       `Raw API response for ${deviceId} (${new Date(
         range.start
@@ -252,15 +241,23 @@ function App() {
       for (const device of deviceDetails) {
         console.log(`Processing data for device: ${device.name}`);
 
-        let previousEndValue = 0;
+        const previousDayRange = {
+          start: new Date(new Date(dates.start).getTime() - 86400000).setHours(0, 0, 0, 0),
+          end: new Date(new Date(dates.start).getTime() - 86400000).setHours(23, 59, 59, 999),
+        };
+
+        const previousDayData = await fetchTelemetry(
+          device.id,
+          previousDayRange
+        );
+        let previousEndValue =
+          previousDayData.length > 0
+            ? parseFloat(previousDayData[previousDayData.length - 1].value)
+            : 0;
 
         // Process each date range
         for (const range of dateRanges) {
           const data = await fetchTelemetry(device.id, range);
-          if (data.length == 0) {
-            alert("Error fetching data, check entity type and entity id");
-            return;
-          }
           const endValue =
             data.length > 0
               ? parseFloat(data[data.length - 1].value)
@@ -302,10 +299,10 @@ function App() {
             ) / 1000
           );
           results.push({
-            deviceName: "Total",
-            entityType,
-            entityId: "total",
-            dataKey: dataKey.current,
+            deviceName: totalDetails.entityName,
+            entityType: totalDetails.entityType,
+            entityId: totalDetails.entityId,
+            dataKey: totalDetails.dataKey,
             timestamp: totalTimestamp,
             value: totalValue,
           });
@@ -324,13 +321,18 @@ function App() {
 
   const handleWrite = async () => {
     setIsWriting(true);
-    if (telemetryData.length === 0) {
+    const entriesToWrite = telemetryData.filter((entry, entryIndex) => {
+      return selectedEntries.includes(entryIndex);
+    });
+
+    console.log(entriesToWrite);
+    if (entriesToWrite.length === 0) {
       alert("No data to write.");
+      setIsWriting(false);
       return;
     }
 
-    console.log("HandleWrite");
-    console.log(telemetryData);
+    console.log(entriesToWrite);
 
     const headers = {
       "Content-Type": "application/json",
@@ -338,7 +340,7 @@ function App() {
     };
 
     try {
-      for (const entry of telemetryData) {
+      for (const entry of entriesToWrite) {
         const url = `${baseURL}/api/plugins/telemetry/${
           entry.entityType || entityType
         }/${entry.entityId}/timeseries/ANY`;
@@ -347,11 +349,11 @@ function App() {
           {
             ts: entry.timestamp * 1000,
             values: {
-              [`${dataKey.current}`]: entry.value,
+              [`${entry.dataKey}`]: entry.value,
             },
           },
         ];
-
+        console.log(dataToWrite);
         const response = await fetch(url, {
           method: "POST",
           headers: headers,
@@ -372,6 +374,7 @@ function App() {
     } catch (error) {
       console.error("Error occurred:", error);
       alert(`Error occurred while posting data: ${error.message}`); // More informative error message
+      setIsWriting(false);
     }
   };
 
@@ -381,13 +384,27 @@ function App() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-6 max-w-4xl">
+    <div className="container mx-auto px-4 py-6 max-w-5xl">
       {!signedIn ? (
-        <SignIn credentials={credentials} onSignIn={handleSignIn}  isSignIning={isSignIning}
+        <SignIn
+          credentials={credentials}
+          onSignIn={handleSignIn}
+          isSignIning={isSignIning}
         />
       ) : (
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="mb-6">
+            <div className="flex justify-end mt-4">
+              <button
+                onClick={() => {
+                  setSignedIn(false);
+                  localStorage.setItem("token", "");
+                }}
+                className="bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded"
+              >
+                Logout
+              </button>
+            </div>
             <label
               htmlFor="entityType"
               className="block text-sm font-medium text-gray-700 mb-2"
@@ -419,7 +436,9 @@ function App() {
                   id="deviceCount"
                   value={deviceCount}
                   onChange={(e) =>
-                    setDeviceCount(Math.max(0, parseInt(e.target.value) || 0))
+                    setDeviceCount(
+                      e.target.value === "" ? "" : Number(e.target.value)
+                    )
                   }
                   className="w-full p-2 border rounded-md focus:ring-indigo-500 focus:border-indigo-500"
                   min="0"
@@ -458,10 +477,11 @@ function App() {
                   htmlFor="file-upload"
                   className="bg-green-600 text-white px-4 py-2 rounded-md hover:bg-green-700 transition cursor-pointer flex items-center"
                 >
-                  <Upload className="mr-2" /> Import CSV
+                  <Upload className="mr-2" /> Import Devices
                 </label>
               </div>
             </div>
+
             <div className="overflow-x-auto">
               <table className="w-full">
                 <thead>
@@ -511,43 +531,21 @@ function App() {
               </table>
             </div>
           </div>
-
-          <div className="grid md:grid-cols-2 gap-6">
-            <div>
-              <label
-                htmlFor="dataKey"
-                className="block text-sm font-medium text-gray-700 mb-2"
-              >
-                Data Key
-              </label>
-              <input
-                type="text"
-                id="dataKey"
-                onChange={(e) => {
-                  dataKey.current = e.target.value;
-                }}
-                className="w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
-              />
-            </div>
-
-            <div className="flex items-center space-x-3">
-              <label
-                htmlFor="calculateTotal"
-                className="relative flex items-center cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  id="calculateTotal"
-                  checked={calculateTotal}
-                  onChange={() => setCalculateTotal(!calculateTotal)}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                <span className="ml-3 text-sm font-medium text-gray-900">
-                  Calculate Total
-                </span>
-              </label>
-            </div>
+          <div>
+            <label
+              htmlFor="dataKey"
+              className="block text-sm font-medium text-gray-700 mb-2"
+            >
+              Data Key
+            </label>
+            <input
+              type="text"
+              id="dataKey"
+              onChange={(e) => {
+                dataKey.current = e.target.value;
+              }}
+              className="w-full p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+            />
           </div>
 
           {/* Date Range Selector */}
@@ -597,13 +595,132 @@ function App() {
               </div>
             </div>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-1 gap-1 items-;eft">
+            {/* Calculate Total Toggle */}
+            <div className="flex items-center space-x-3">
+              <label
+                htmlFor="calculateTotal"
+                className="relative inline-flex items-center cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  id="calculateTotal"
+                  checked={calculateTotal}
+                  onChange={() => setCalculateTotal(!calculateTotal)}
+                  className="sr-only peer"
+                />
+                <div className="w-10 h-5 bg-gray-200 rounded-full peer-checked:bg-blue-600 peer-focus:ring-2 peer-focus:ring-blue-300 relative">
+                  <span
+                    className={`absolute left-1 top-1 w-3 h-3 bg-white rounded-full transition-transform transform ${
+                      calculateTotal ? "translate-x-5" : ""
+                    }`}
+                  ></span>
+                </div>
+                <span className="ml-3 text-sm font-medium text-gray-900">
+                  Calculate Total
+                </span>
+              </label>
+            </div>
+
+            {/* Total Entity Details */}
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label
+                  htmlFor="totalEntityType"
+                  className="block text-xs font-medium text-gray-600"
+                >
+                  Entity Type
+                </label>
+                <select
+                  id="totalEntityType"
+                  className="w-full p-2 border border-gray-300 rounded-md text-sm shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                  disabled={!calculateTotal}
+                  onChange={(e) => {
+                    setTotalDetails((prevState) => ({
+                      ...prevState,
+                      entityType: e.target.value,
+                    }));
+                  }} // Handle entity type change
+                >
+                  <option value="DEVICE">Device</option>
+                  <option value="ASSET">Asset</option>
+                </select>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="totalEntityName"
+                  className="block text-xs font-medium text-gray-600"
+                >
+                  Entity Name
+                </label>
+                <input
+                  type="text"
+                  id="totalEntityName"
+                  placeholder="Enter Name"
+                  disabled={!calculateTotal}
+                  onChange={(e) =>
+                    setTotalDetails((prev) => ({
+                      ...prev,
+                      entityName: e.target.value,
+                    }))
+                  }
+                  className="w-full p-2 border border-gray-300 rounded-md text-sm shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="totalEntityId"
+                  className="block text-xs font-medium text-gray-600"
+                >
+                  Entity ID
+                </label>
+                <input
+                  type="text"
+                  id="totalEntityId"
+                  placeholder="Enter ID"
+                  disabled={!calculateTotal}
+                  onChange={(e) =>
+                    setTotalDetails((prev) => ({
+                      ...prev,
+                      entityId: e.target.value,
+                    }))
+                  }
+                  className="w-full p-2 border border-gray-300 rounded-md text-sm shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="totalDataKey"
+                  className="block text-xs font-medium text-gray-600"
+                >
+                  Data Key
+                </label>
+                <input
+                  type="text"
+                  id="totalDataKey"
+                  disabled={!calculateTotal}
+                  onChange={(e) =>
+                    setTotalDetails((prev) => ({
+                      ...prev,
+                      dataKey: e.target.value,
+                    }))
+                  }
+                  placeholder="Enter Data Key"
+                  className="w-full p-2 border border-gray-300 rounded-md text-sm shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
+            </div>
+          </div>
 
           {/* Fetch Data Button */}
           <button
             onClick={mainFetch}
-            disabled={isFetching}
+            disabled={isFetching || deviceDetails.length == 0 || (!calculateTotal )}
             className={`w-full py-3 px-4 rounded-md transition-colors flex items-center justify-center ${
-              isFetching
+              isFetching || deviceDetails.length == 0 || (calculateTotal && (totalDetails.entityId == "" || totalDetails.dataKey == "" ))
                 ? "bg-blue-400 cursor-not-allowed"
                 : "bg-blue-600 hover:bg-blue-700"
             } text-white`}
@@ -646,23 +763,26 @@ function App() {
               <Download className="mr-2 inline-block align-middle" /> Export
               Data
             </button>
-
+          </div>
+          <div className="flex items-center space-x-2 bg-gray-100 p-2 rounded-md shadow-sm">
+            <input
+              type="checkbox"
+              id="selectAll"
+              checked={selectAll}
+              onChange={(e) => {
+                const isChecked = e.target.checked;
+                setSelectAll(isChecked);
+                setSelectedEntries(
+                  isChecked ? telemetryData.map((_, index) => index) : []
+                );
+              }}
+              className="h-4 w-4 text-blue-600 border-gray-300 rounded focus:ring focus:ring-blue-400"
+            />
             <label
-              className={`bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded ${
-                telemetryData.length === 0 || isWriting
-                  ? "opacity-50 cursor-not-allowed"
-                  : ""
-              }`}
-              disabled={telemetryData.length === 0 || isWriting}
-              onClick={handleWrite}
+              htmlFor="selectAll"
+              className="text-sm font-medium text-gray-700"
             >
-              {isWriting ? (
-                <>
-                  <Loader2 className="h-5 justify-center mt-0.5 animate-spin" />
-                </>
-              ) : (
-                "Write"
-              )}
+              Select All
             </label>
           </div>
 
@@ -680,7 +800,13 @@ function App() {
                         Device Name
                       </th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Entity Type
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                         Device ID
+                      </th>
+                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                        Data Key
                       </th>
                       <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                         Timestamp
@@ -692,12 +818,46 @@ function App() {
                   </thead>
                   <tbody className="divide-y divide-gray-200">
                     {telemetryData.map((entry, entryIndex) => (
-                      <tr key={entryIndex} className="hover:bg-gray-50">
+                      <tr
+                        key={entryIndex}
+                        className={`cursor-pointer transition-colors duration-200 ${
+                          selectedEntries.includes(entryIndex)
+                            ? "bg-blue-100 "
+                            : "hover:bg-gray-50"
+                        }`}
+                        onClick={() => {
+                          if (selectedEntries.includes(entryIndex)) {
+                            setSelectedEntries((prev) =>
+                              prev.filter((i) => i !== entryIndex)
+                            );
+                            setSelectAll(false); // Deselect "Select All" if one entry is deselected
+                          } else {
+                            const updatedEntries = [
+                              ...selectedEntries,
+                              entryIndex,
+                            ];
+                            setSelectedEntries(updatedEntries);
+
+                            // If all entries are selected, check "Select All"
+                            if (
+                              updatedEntries.length === telemetryData.length
+                            ) {
+                              setSelectAll(true);
+                            }
+                          }
+                        }}
+                      >
                         <td className="px-6 py-4 text-sm text-gray-900">
                           {entry.deviceName}
                         </td>
                         <td className="px-6 py-4 text-sm text-gray-900">
+                          {entry.entityType}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-gray-900">
                           {entry.entityId}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-gray-900">
+                          {entry.dataKey}
                         </td>
                         <td className="px-6 py-4 text-sm text-gray-900">
                           {new Date(entry.timestamp * 1000).toLocaleString()}
@@ -712,6 +872,25 @@ function App() {
               </div>
             </div>
           )}
+          <div className="w-full px-10">
+            <label
+              className={`bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded w-full block text-center ${
+                telemetryData.length === 0 || isWriting
+                  ? "opacity-50 cursor-not-allowed"
+                  : ""
+              }`}
+              disabled={telemetryData.length === 0 || isWriting}
+              onClick={handleWrite}
+            >
+              {isWriting ? (
+                <>
+                  <Loader2 className="h-5 justify-center mt-0.5 animate-spin" />
+                </>
+              ) : (
+                "Write"
+              )}
+            </label>
+          </div>
         </div>
       )}
     </div>
