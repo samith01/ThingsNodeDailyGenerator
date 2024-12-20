@@ -24,7 +24,8 @@ function App() {
 
   const [valueType, setValueType] = useState("exact");
 
-  const dataKey = useRef("active_power");
+  const fetchingDataKey = useRef("");
+  const writingDataKey = useRef("");
   const baseURL = "https://cloud.thingsnode.cc";
   const [entityType, setEntityType] = useState("DEVICE");
 
@@ -188,7 +189,7 @@ function App() {
   };
 
   async function fetchTelemetry(deviceId, range) {
-    const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${dataKey.current}&startTs=${range.start}&endTs=${range.end}`;
+    const url = `${baseURL}/api/plugins/telemetry/${entityType}/${deviceId}/values/timeseries?keys=${fetchingDataKey.current}&startTs=${range.start}&endTs=${range.end}`;
     console.log(
       "Fetching start range:",
       new Date(range.start).toLocaleString()
@@ -208,8 +209,11 @@ function App() {
     }
 
     const data = await response.json();
-
-    return data[dataKey.current] ? data[dataKey.current].sort((a, b) => a.ts - b.ts) : [] ;
+    // data = data.map((entry) => {
+    //   ts: entry.ts
+    //   value: parseInt(entry.value)
+    // })
+    return data[fetchingDataKey.current] ? data[fetchingDataKey.current].sort((a, b) => a.ts - b.ts) : [] ;
   }
 
   async function mainFetch() {
@@ -264,10 +268,10 @@ function App() {
               start: new Date(timeToday).getTime() - 3600000,
               end: timeToday,
             });
+            console.log("Exact Data: ",data)
           } else {
             data = await fetchTelemetry(device.id, range);
           }
-          if (valueType == "delta") {
             const endValue =
               data.length > 0
                 ? parseFloat(data[data.length - 1].value)
@@ -282,14 +286,13 @@ function App() {
                 range.start
               ).toLocaleDateString()}: ${dailyYield}`
             );
-          }
+
           results.push({
             deviceName: device.name,
             entityType,
             entityId: device.id,
-            dataKey: dataKey.current,
-            timestamp:
-              valueType === "delta" ? range.start : data[data.length - 1].ts,
+            dataKey: writingDataKey.current,
+            timestamp: timeToday,
             value:
               valueType === "delta"
                 ? dailyYield
@@ -300,22 +303,34 @@ function App() {
 
 
           if (calculateTotal) {
-            const dateKey = new Date(range.start).toISOString().split("T")[0];
-            totals[dateKey] = (totals[dateKey] || 0) + dailyYield;
+            const dateKey = range.start
+            console.log(dailyYield)
+            if (valueType == "exact"){
+              if (data.length > 0) {
+                totals[dateKey] = (totals[dateKey] || 0) + parseFloat(data[0].value);
+              } else {
+                totals[dateKey] = totals[dateKey] || 0; // Avoid undefined values
+              }
+            }
+            else{
+              totals[dateKey] = (totals[dateKey] || 0) + dailyYield;
+            }
+            
           }
           console.log("");
         }
       }
       if (calculateTotal) {
+        console.log("totals: ",totals)
         for (const [dateKey, totalValue] of Object.entries(totals)) {
           const totalTimestamp = Math.floor(
-            new Date(dateKey).setHours(
+            new Date(parseInt(dateKey)).setHours(
               time.slice(0, 2),
               time.slice(3, 5),
               0,
               0,
               0
-            ) / 1000
+            ) 
           );
           results.push({
             deviceName: totalDetails.entityName,
@@ -340,6 +355,7 @@ function App() {
 
   const handleWrite = async () => {
     setIsWriting(true);
+    console.log(telemetryData)
     const entriesToWrite = telemetryData.filter((entry, entryIndex) => {
       return selectedEntries.includes(entryIndex);
     });
@@ -366,7 +382,7 @@ function App() {
 
         const dataToWrite = [
           {
-            ts: entry.timestamp * 1000,
+            ts: entry.timestamp,
             values: {
               [`${entry.dataKey}`]: entry.value,
             },
@@ -558,17 +574,32 @@ function App() {
                   htmlFor="dataKey"
                   className="block text-sm font-medium text-gray-700 mb-1"
                 >
-                  Data Key
+                 Fetching Data Key
                 </label>
                 <input
                   type="text"
                   id="dataKey"
                   onChange={(e) => {
-                    dataKey.current = e.target.value;
+                    fetchingDataKey.current = e.target.value;
                   }}
                   className="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
+              <div className="flex flex-col flex-1">
+                <label
+                  className="block text-sm font-medium text-gray-700 mb-1"
+                >
+                 Writing Data Key
+                </label>
+                <input
+                  type="text"
+                  onChange={(e) => {
+                    writingDataKey.current = e.target.value;
+                  }}
+                  className="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
+                />
+              </div>
+
 
               {/* Value Type Section */}
               <div className="flex flex-col w-60">
