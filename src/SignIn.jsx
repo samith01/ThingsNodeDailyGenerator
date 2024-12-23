@@ -9,6 +9,7 @@ export default function SignIn({ credentials, onSignIn, isSignIning }) {
     <div
       id="signInSection"
       className="max-w-md mx-auto bg-white shadow-xl rounded-xl p-8"
+      
     >
       <h3 className="text-2xl font-semibold text-center mb-6 text-gray-800">
         Sign In

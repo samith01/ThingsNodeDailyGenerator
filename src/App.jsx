@@ -21,6 +21,8 @@ function App() {
   const [time, setTime] = useState("");
   const [selectedEntries, setSelectedEntries] = useState([]);
   const [selectAll, setSelectAll] = useState(false);
+  const [customDataKeys, setCustomDataKeys] = useState([]);
+  const sumTotal = useRef(0)
 
   const [valueType, setValueType] = useState("exact");
 
@@ -213,7 +215,9 @@ function App() {
     //   ts: entry.ts
     //   value: parseInt(entry.value)
     // })
-    return data[fetchingDataKey.current] ? data[fetchingDataKey.current].sort((a, b) => a.ts - b.ts) : [] ;
+    return data[fetchingDataKey.current]
+      ? data[fetchingDataKey.current].sort((a, b) => a.ts - b.ts)
+      : [];
   }
 
   async function mainFetch() {
@@ -268,24 +272,24 @@ function App() {
               start: new Date(timeToday).getTime() - 3600000,
               end: timeToday,
             });
-            console.log("Exact Data: ",data)
+            console.log("Exact Data: ", data);
           } else {
             data = await fetchTelemetry(device.id, range);
           }
-            const endValue =
-              data.length > 0
-                ? parseFloat(data[data.length - 1].value)
-                : previousEndValue;
-            const startValue = previousEndValue;
+          const endValue =
+            data.length > 0
+              ? parseFloat(data[data.length - 1].value)
+              : previousEndValue;
+          const startValue = previousEndValue;
 
-            dailyYield = Math.max(0, endValue - startValue);
-            previousEndValue = endValue;
+          dailyYield = Math.max(0, endValue - startValue);
+          previousEndValue = endValue;
 
-            console.log(
-              `Daily Yield for ${device.name} on ${new Date(
-                range.start
-              ).toLocaleDateString()}: ${dailyYield}`
-            );
+          console.log(
+            `Daily Yield for ${device.name} on ${new Date(
+              range.start
+            ).toLocaleDateString()}: ${dailyYield}`
+          );
 
           results.push({
             deviceName: device.name,
@@ -301,27 +305,25 @@ function App() {
                 : null,
           });
 
-
           if (calculateTotal) {
-            const dateKey = range.start
-            console.log(dailyYield)
-            if (valueType == "exact"){
+            const dateKey = range.start;
+            console.log(dailyYield);
+            if (valueType == "exact") {
               if (data.length > 0) {
-                totals[dateKey] = (totals[dateKey] || 0) + parseFloat(data[0].value);
+                totals[dateKey] =
+                  (totals[dateKey] || 0) + parseFloat(data[0].value);
               } else {
                 totals[dateKey] = totals[dateKey] || 0; // Avoid undefined values
               }
-            }
-            else{
+            } else {
               totals[dateKey] = (totals[dateKey] || 0) + dailyYield;
             }
-            
           }
           console.log("");
         }
       }
       if (calculateTotal) {
-        console.log("totals: ",totals)
+        console.log("totals: ", totals);
         for (const [dateKey, totalValue] of Object.entries(totals)) {
           const totalTimestamp = Math.floor(
             new Date(parseInt(dateKey)).setHours(
@@ -330,8 +332,10 @@ function App() {
               0,
               0,
               0
-            ) 
+            )
           );
+          // add to sum total
+          sumTotal.current = sumTotal.current + totalValue;
           results.push({
             deviceName: totalDetails.entityName,
             entityType: totalDetails.entityType,
@@ -353,21 +357,53 @@ function App() {
     }
   }
 
+  const handleAddNewRow = () => {
+    setCustomDataKeys([
+      ...customDataKeys,
+      {
+        deviceName: "",
+        entityType: "",
+        entityId: "",
+        dataKey: "",
+        timestamp: 0,
+        value: 0,
+      },
+    ]);
+  };
+
+  const handleTotalSum = () => {
+    if (calculateTotal) {
+      // add new custom row with value set to the custom total
+      setCustomDataKeys([
+        ...customDataKeys,
+        {
+          deviceName: "",
+          entityType: "",
+          entityId: "",
+          dataKey: "",
+          timestamp: 0,
+          value: sumTotal.current,
+        },
+      ]);
+    } else {
+      setCustomDataKeys(updatedCustomDataKeys);
+    }
+  };
+
   const handleWrite = async () => {
     setIsWriting(true);
-    console.log(telemetryData)
-    const entriesToWrite = telemetryData.filter((entry, entryIndex) => {
+    // append custom data to telementary data
+
+    const updatedTelemetryData = [...telemetryData, ...customDataKeys];
+    const entriesToWrite = updatedTelemetryData.filter((entry, entryIndex) => {
       return selectedEntries.includes(entryIndex);
     });
 
-    console.log(entriesToWrite);
     if (entriesToWrite.length === 0) {
       alert("No data to write.");
       setIsWriting(false);
       return;
     }
-
-    console.log(entriesToWrite);
 
     const headers = {
       "Content-Type": "application/json",
@@ -421,11 +457,19 @@ function App() {
   return (
     <div className="container mx-auto px-4 py-6 max-w-5xl">
       {!signedIn ? (
-        <SignIn
-          credentials={credentials}
-          onSignIn={handleSignIn}
-          isSignIning={isSignIning}
-        />
+        <div
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              handleSignIn();
+            }
+          }}
+        >
+          <SignIn
+            credentials={credentials}
+            onSignIn={handleSignIn}
+            isSignIning={isSignIning}
+          />
+        </div>
       ) : (
         <div className="max-w-6xl mx-auto space-y-6">
           <div className="mb-6">
@@ -574,7 +618,7 @@ function App() {
                   htmlFor="dataKey"
                   className="block text-sm font-medium text-gray-700 mb-1"
                 >
-                 Fetching Data Key
+                  Fetching Data Key
                 </label>
                 <input
                   type="text"
@@ -586,10 +630,8 @@ function App() {
                 />
               </div>
               <div className="flex flex-col flex-1">
-                <label
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                 Writing Data Key
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Writing Data Key
                 </label>
                 <input
                   type="text"
@@ -599,7 +641,6 @@ function App() {
                   className="p-3 border border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500"
                 />
               </div>
-
 
               {/* Value Type Section */}
               <div className="flex flex-col w-60">
@@ -864,108 +905,251 @@ function App() {
           </div>
 
           {/* Telemetry Data Table */}
-          {telemetryData.length > 0 && (
-            <div className="bg-white shadow-md rounded-lg overflow-hidden">
-              <h3 className="text-lg font-semibold bg-gray-100 p-4 border-b">
-                Fetched Telemetry Data
-              </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead>
-                    <tr className="bg-gray-50">
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Device Name
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Entity Type
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Device ID
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Data Key
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Timestamp
-                      </th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                        Value
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200">
-                    {telemetryData.map((entry, entryIndex) => (
-                      <tr
-                        key={entryIndex}
-                        className={`cursor-pointer transition-colors duration-200 ${
-                          selectedEntries.includes(entryIndex)
-                            ? "bg-blue-100 "
-                            : "hover:bg-gray-50"
-                        }`}
-                        onClick={() => {
-                          if (selectedEntries.includes(entryIndex)) {
-                            setSelectedEntries((prev) =>
-                              prev.filter((i) => i !== entryIndex)
-                            );
-                            setSelectAll(false); // Deselect "Select All" if one entry is deselected
-                          } else {
-                            const updatedEntries = [
-                              ...selectedEntries,
-                              entryIndex,
-                            ];
-                            setSelectedEntries(updatedEntries);
+          <div className="bg-white shadow-md rounded-lg overflow-hidden">
+            <h3 className="text-lg font-semibold bg-gray-100 p-4 border-b">
+              Fetched Telemetry Data
+            </h3>
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead>
+                  <tr className="bg-gray-50">
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Device Name
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Entity Type
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Device ID
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Data Key
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Timestamp
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Value
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {telemetryData.map((entry, entryIndex) => (
+                    <tr
+                      key={entryIndex}
+                      className={`cursor-pointer transition-colors duration-200 ${
+                        selectedEntries.includes(entryIndex)
+                          ? "bg-blue-100 "
+                          : "hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        if (selectedEntries.includes(entryIndex)) {
+                          setSelectedEntries((prev) =>
+                            prev.filter((i) => i !== entryIndex)
+                          );
+                          setSelectAll(false); // Deselect "Select All" if one entry is deselected
+                        } else {
+                          const updatedEntries = [
+                            ...selectedEntries,
+                            entryIndex,
+                          ];
+                          setSelectedEntries(updatedEntries);
 
-                            // If all entries are selected, check "Select All"
-                            if (
-                              updatedEntries.length === telemetryData.length
-                            ) {
-                              setSelectAll(true);
-                            }
+                          // If all entries are selected, check "Select All"
+                          if (updatedEntries.length === telemetryData.length) {
+                            setSelectAll(true);
                           }
-                        }}
-                      >
-                        <td className="px-6 py-4 text-sm text-gray-900">
-                          {entry.deviceName}
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-900">
-                          {entry.entityType}
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-900">
-                          {entry.entityId}
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-900">
-                          {entry.dataKey}
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-900">
-                          {new Date(entry.timestamp).toLocaleString()}
-                        </td>
-                        <td className="px-6 py-4 text-sm text-gray-900">
-                          {entry.value}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        }
+                      }}
+                    >
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {entry.deviceName}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {entry.entityType}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {entry.entityId}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {entry.dataKey}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {new Date(entry.timestamp).toLocaleString()}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {entry.value}
+                      </td>
+                    </tr>
+                  ))}
+                  {/* custom data */}
+
+                  {customDataKeys.map((entry, index) => (
+                    <tr
+                      key={telemetryData.length + index} // Use a unique key
+                      className={`cursor-pointer transition-colors duration-200 ${
+                        selectedEntries.includes(telemetryData.length + index)
+                          ? "bg-blue-100"
+                          : "hover:bg-gray-50"
+                      }`}
+                      onClick={() => {
+                        const entryIndex = telemetryData.length + index; // Calculate the correct index
+                        if (selectedEntries.includes(entryIndex)) {
+                          setSelectedEntries((prev) =>
+                            prev.filter((i) => i !== entryIndex)
+                          );
+                          setSelectAll(false); // Deselect "Select All" if one entry is deselected
+                        } else {
+                          const updatedEntries = [
+                            ...selectedEntries,
+                            entryIndex,
+                          ];
+                          setSelectedEntries(updatedEntries);
+
+                          // If all entries are selected, check "Select All"
+                          if (
+                            updatedEntries.length ===
+                            telemetryData.length + customDataKeys.length
+                          ) {
+                            setSelectAll(true);
+                          }
+                        }
+                      }}
+                    >
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        <input
+                          type="text"
+                          value={entry.deviceName}
+                          onChange={(e) => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys[index].deviceName =
+                              e.target.value;
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="w-full bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 border-2 rounded-md p-2"
+                        />
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {/* drop down select DEVICE OR ASSET */}
+                        <select
+                          value={entry.entityType}
+                          onChange={(e) => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys[index].entityType =
+                              e.target.value;
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="w-20 p-1 border border-gray-300 rounded-md text-sm shadow-sm focus:ring-indigo-500  focus:border-indigo-500"
+                        >
+                          <option value="DEVICE">DEVICE</option>
+                          <option value="ASSET">ASSET</option>
+                        </select>
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        <input
+                          type="text"
+                          value={entry.entityId}
+                          onChange={(e) => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys[index].entityId =
+                              e.target.value;
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="w-full bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 border-2 rounded-md p-2"
+                        />
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        <input
+                          type="text"
+                          value={entry.dataKey}
+                          onChange={(e) => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys[index].dataKey =
+                              e.target.value;
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="w-24 bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 border-2 rounded-md p-2"
+                        />
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        {/* date time */}
+                        <input
+                          type="datetime-local"
+                          onChange={(e) => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys[index].timestamp = new Date(
+                              e.target.value
+                            ).getTime();
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="w-full bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 rounded-md p-2"
+                        />
+                      </td>
+                      <td className="px-6 py-4 text-sm text-gray-900">
+                        <input
+                          type="number"
+                          value={entry.value}
+                          onChange={(e) => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys[index].value = parseFloat(
+                              e.target.value
+                            );
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="w-32 bg-transparent focus:outline-none focus:ring-2 focus:ring-indigo-500 border-2 rounded-md p-1 "
+                        />
+                      </td>
+                      {/* delete button aligned center*/}
+                      <td>
+                        <button
+                          onClick={() => {
+                            const updatedCustomDataKeys = [...customDataKeys];
+                            updatedCustomDataKeys.splice(index, 1);
+                            setCustomDataKeys(updatedCustomDataKeys);
+                          }}
+                          className="text-red-500 hover:text-red-700 mr-3"
+                          title="Remove Row"
+                        >
+                          <Trash2 size={20} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          )}
-          <div className="w-full px-10">
-            <label
-              className={`bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded w-full block text-center ${
+          </div>
+
+          <div className="w-full px-10 flex items-center space-x-2">
+            <div className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded w-10 h-10 flex items-center justify-center">
+              {/* add new row to telementary data */}
+              <Plus
+                className="h-5 w-5 cursor-pointer"
+                onClick={handleAddNewRow}
+              />
+            </div>
+            {/* Add Total Sum button */}
+            <button
+              className={`bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded ${
                 telemetryData.length === 0 || isWriting
                   ? "opacity-50 cursor-not-allowed"
                   : ""
               }`}
               disabled={telemetryData.length === 0 || isWriting}
+              onClick={handleTotalSum}
+            >
+              Add Total Sum
+            </button>
+            <label
+              className={`flex-1 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded text-center cursor-pointer ${
+                (telemetryData.length === 0 && customDataKeys.length == 0 ) || isWriting
+                  ? "opacity-50 cursor-not-allowed"
+                  : ""
+              }`}
+              disabled={(telemetryData.length === 0 && customDataKeys.length == 0 )|| isWriting}
               onClick={handleWrite}
             >
-              {isWriting ? (
-                <>
-                  <Loader2 className="h-5 justify-center mt-0.5 animate-spin" />
-                </>
-              ) : (
-                "Write"
-              )}
+              {isWriting ? <Loader2 className="h-5 animate-spin" /> : "Write"}
             </label>
           </div>
         </div>
